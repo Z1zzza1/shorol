@@ -30,7 +30,7 @@ function normalizeChars(chars: string | string[]): string {
 function assertValidGroupName(name: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     throw new Error(
-      "Invalid namedGroup name. Use letters, digits, or underscore and do not start with a digit (e.g. user_id, group1)."
+      "Invalid group name. Use letters, digits, or underscore and do not start with a digit (e.g. user_id, group1)."
     );
   }
 }
@@ -70,11 +70,26 @@ function joinExplanations(parts: string[]): string {
 export class Builder<Groups extends string = never> {
   private tokens: string[] = [];
   private descriptions: string[] = [];
+  private namedGroups = new Set<string>();
   private started = false;
   private ended = false;
   private lastTokenLazy = false;
   private storedFlags?: string;
   private lastTokenQuantified = false;
+
+  private buildChild<G extends string>(
+    fn: (b: Builder) => Builder<G>
+  ): Builder<G> {
+    const child = new Builder();
+    child.namedGroups = new Set(this.namedGroups);
+    return fn(child);
+  }
+
+  private registerNamedGroups(names: Iterable<string>): void {
+    for (const name of names) {
+      this.namedGroups.add(name);
+    }
+  }
 
   private ensureCanAdd(): void {
     if (this.ended) {
@@ -252,11 +267,12 @@ export class Builder<Groups extends string = never> {
 
   /** Add a capturing group built by the provided callback. */
   group<G extends string = never>(fn: (b: Builder) => Builder<G>): Builder<Groups | G> {
-    const child = fn(new Builder());
+    const child = this.buildChild(fn);
     this.addToken(
       `(${child.toString()})`,
       `a group containing (${joinExplanations(child.descriptions)})`
     );
+    this.registerNamedGroups(child.namedGroups);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -266,61 +282,68 @@ export class Builder<Groups extends string = never> {
     fn: (b: Builder) => Builder<G>
   ): Builder<Groups | Name | G> {
     assertValidGroupName(name);
-    const child = fn(new Builder());
+    const child = this.buildChild(fn);
     this.addToken(
       `(?<${name}>${child.toString()})`,
       `a named group "${name}" containing (${joinExplanations(child.descriptions)})`
     );
+    this.registerNamedGroups(child.namedGroups);
+    this.namedGroups.add(name);
     return this as unknown as Builder<Groups | Name | G>;
   }
 
   /** Add a non-capturing group `(?:...)`. */
   nonCapture<G extends string = never>(fn: (b: Builder) => Builder<G>): Builder<Groups | G> {
-    const child = fn(new Builder());
+    const child = this.buildChild(fn);
     this.addToken(
       `(?:${child.toString()})`,
       `the sequence (${joinExplanations(child.descriptions)})`
     );
+    this.registerNamedGroups(child.namedGroups);
     return this as unknown as Builder<Groups | G>;
   }
 
   /** Add a positive lookahead `(?=...)`. */
   lookahead<G extends string = never>(fn: (b: Builder) => Builder<G>): Builder<Groups | G> {
-    const child = fn(new Builder());
+    const child = this.buildChild(fn);
     this.addToken(
       `(?=${child.toString()})`,
       `followed by (${joinExplanations(child.descriptions)})`
     );
+    this.registerNamedGroups(child.namedGroups);
     return this as unknown as Builder<Groups | G>;
   }
 
   /** Add a negative lookahead `(?!...)`. */
   negativeLookahead<G extends string = never>(fn: (b: Builder) => Builder<G>): Builder<Groups | G> {
-    const child = fn(new Builder());
+    const child = this.buildChild(fn);
     this.addToken(
       `(?!${child.toString()})`,
       `not followed by (${joinExplanations(child.descriptions)})`
     );
+    this.registerNamedGroups(child.namedGroups);
     return this as unknown as Builder<Groups | G>;
   }
 
   /** Add a positive lookbehind `(?<=...)`. */
   lookbehind<G extends string = never>(fn: (b: Builder) => Builder<G>): Builder<Groups | G> {
-    const child = fn(new Builder());
+    const child = this.buildChild(fn);
     this.addToken(
       `(?<=${child.toString()})`,
       `preceded by (${joinExplanations(child.descriptions)})`
     );
+    this.registerNamedGroups(child.namedGroups);
     return this as unknown as Builder<Groups | G>;
   }
 
   /** Add a negative lookbehind `(?<!...)`. */
   negativeLookbehind<G extends string = never>(fn: (b: Builder) => Builder<G>): Builder<Groups | G> {
-    const child = fn(new Builder());
+    const child = this.buildChild(fn);
     this.addToken(
       `(?<!${child.toString()})`,
       `not preceded by (${joinExplanations(child.descriptions)})`
     );
+    this.registerNamedGroups(child.namedGroups);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -340,10 +363,11 @@ export class Builder<Groups extends string = never> {
     const index = this.requireLast();
     const left = this.getToken(index);
     const leftDescription = this.getDescription(index);
-    const right = fn(new Builder());
+    const right = this.buildChild(fn);
     this.tokens[index] = `(?:${left}|${right.toString()})`;
     this.descriptions[index] =
       `(${leftDescription} or ${joinExplanations(right.descriptions)})`;
+    this.registerNamedGroups(right.namedGroups);
     this.lastTokenQuantified = false;
     return this as unknown as Builder<Groups | G>;
   }
@@ -401,12 +425,15 @@ export class Builder<Groups extends string = never> {
     if (alternatives.length < 2) {
       throw new Error("oneOf() requires at least two alternatives");
     }
-    const built = alternatives.map((fn) => fn(new Builder()));
+    const built = alternatives.map((fn) => this.buildChild(fn));
     const pattern = built.map((b) => b.toString()).join("|");
     const description = built
       .map((b) => joinExplanations(b.descriptions))
       .join(", ");
     this.addToken(`(?:${pattern})`, `one of: ${description}`);
+    for (const b of built) {
+      this.registerNamedGroups(b.namedGroups);
+    }
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -451,16 +478,19 @@ export class Builder<Groups extends string = never> {
     return this;
   }
 
-  /** Add a backreference by group number (`\\n`) or group name (`\\k<name>`). */
-  backreference(ref: number | string): this {
+  /** Add a backreference by group number (`\\n`) or declared group name (`\\k<name>`). */
+  backreference(ref: number | Groups): this {
     if (typeof ref === "number") {
       if (!Number.isInteger(ref) || ref < 1) {
         throw new Error("backreference(n) requires a positive integer");
       }
       return this.addToken(`\\${ref}`, `a backreference to group ${ref}`);
     }
-    if (ref.length === 0) {
-      throw new Error("backreference(name) requires a non-empty name");
+    assertValidGroupName(ref);
+    if (!this.namedGroups.has(ref)) {
+      throw new Error(
+        `backreference("${ref}") refers to an unknown named group`
+      );
     }
     return this.addToken(
       `\\k<${ref}>`,
@@ -562,6 +592,7 @@ export class Builder<Groups extends string = never> {
     const next = new Builder();
     next.tokens = [...this.tokens];
     next.descriptions = [...this.descriptions];
+    next.namedGroups = new Set(this.namedGroups);
     next.started = this.started;
     next.ended = this.ended;
     next.lastTokenLazy = this.lastTokenLazy;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { regex } from "./index";
+import { type Builder, regex } from "./index";
 
 type BuilderMethod = (b: ReturnType<typeof regex>) => void;
 
@@ -63,6 +63,36 @@ describe("property: matches is consistent with RegExp.test", () => {
           expect(builder.matches(input)).toBe(re.test(input));
         }
       )
+    );
+  });
+});
+
+describe("property: backreference(name) validates syntax and declared groups", () => {
+  it("always rejects undeclared group names and compiles valid declared ones", () => {
+    fc.assert(
+      fc.property(fc.string(), (candidate) => {
+        const untypedEmpty = regex() as unknown as Builder<string>;
+        expect(() => untypedEmpty.backreference(candidate)).toThrow();
+
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(candidate)) {
+          const chain = regex()
+            .start()
+            .namedGroup(candidate, (b) => b.word().oneOrMore())
+            .literal("-")
+            .backreference(candidate)
+            .end();
+          expect(() => chain.toRegExp()).not.toThrow();
+          expect(chain.matches("abc-abc")).toBe(true);
+          expect(chain.matches("abc-xyz")).toBe(false);
+        } else {
+          const withOther = regex().namedGroup("known", (b) =>
+            b.digit()
+          ) as unknown as Builder<string>;
+          expect(() => withOther.backreference(candidate)).toThrow(
+            "Invalid group name"
+          );
+        }
+      })
     );
   });
 });

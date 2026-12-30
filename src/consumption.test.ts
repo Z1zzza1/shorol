@@ -95,6 +95,14 @@ function _typeAssertions(): void {
     // @ts-expect-error - a pattern with no named groups types groups as undefined
     void none.groups.anything;
   }
+
+  // backreference(name) constrains string names to declared group names
+  regex().namedGroup("only", (b) => b.digit()).backreference("only");
+  regex().namedGroup("only", (b) => b.digit()).backreference(1);
+  // @ts-expect-error - cannot reference a named group when none have been declared
+  regex().backreference("foo");
+  // @ts-expect-error - "typo" is not a declared named group on this builder
+  regex().namedGroup("only", (b) => b.digit()).backreference("typo");
 }
 void _typeAssertions;
 
