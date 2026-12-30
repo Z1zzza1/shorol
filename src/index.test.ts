@@ -376,26 +376,22 @@ describe("shorol regex builder", () => {
   });
 
   it("backreference() rejects invalid or undeclared group names", () => {
-    const untyped = () =>
-      regex() as unknown as { backreference(ref: string): unknown };
-    expect(() => untyped().backreference("")).toThrow("Invalid group name");
-    expect(() => untyped().backreference("1bad")).toThrow("Invalid group name");
-    expect(() => untyped().backreference("a>b")).toThrow("Invalid group name");
-    expect(() => untyped().backreference("foo-bar")).toThrow(
+    expect(() => regex().backreference("")).toThrow("Invalid group name");
+    expect(() => regex().backreference("1bad")).toThrow("Invalid group name");
+    expect(() => regex().backreference("a>b")).toThrow("Invalid group name");
+    expect(() => regex().backreference("foo-bar")).toThrow(
       "Invalid group name"
     );
 
     // Regression for #204: unknown group name must throw instead of emitting
     // an identity escape that matches literal "k<foo>".
-    expect(() => untyped().backreference("foo")).toThrow(
+    expect(() => regex().backreference("foo")).toThrow(
       'backreference("foo") refers to an unknown named group'
     );
     expect(() =>
-      (
-        regex().namedGroup("known", (b) => b.digit()) as unknown as {
-          backreference(ref: string): unknown;
-        }
-      ).backreference("unknown")
+      regex()
+        .namedGroup("known", (b) => b.digit())
+        .backreference("unknown")
     ).toThrow('backreference("unknown") refers to an unknown named group');
   });
 
@@ -455,13 +451,7 @@ describe("shorol regex builder", () => {
     expect(
       regex()
         .namedGroup("q", (b) => b.anyOf("\"'"))
-        .nonCapture((b) =>
-          (
-            b.word().oneOrMore() as unknown as {
-              backreference(ref: string): typeof b;
-            }
-          ).backreference("q")
-        )
+        .nonCapture((b) => b.word().oneOrMore().backreference("q"))
         .matches('"hello"')
     ).toBe(true);
 
@@ -473,11 +463,27 @@ describe("shorol regex builder", () => {
     expect(
       withGroup.clone().literal(":").backreference("tag").end().matches("a:a")
     ).toBe(true);
-    expect(() =>
-      (
-        base.clone() as unknown as { backreference(ref: string): unknown }
-      ).backreference("tag")
-    ).toThrow('backreference("tag") refers to an unknown named group');
+    expect(() => base.clone().backreference("tag")).toThrow(
+      'backreference("tag") refers to an unknown named group'
+    );
+  });
+
+  it("backreference() accepts named groups declared through raw()", () => {
+    expect(regex().raw("(?<x>a)").backreference("x").matches("aa")).toBe(true);
+    expect(regex().raw("(?<$é>a)").backreference("$é").matches("aa")).toBe(true);
+    expect(
+      regex()
+        .group((b) => b.raw("(?<x>a)(?<y>b)"))
+        .backreference("y")
+        .matches("abb")
+    ).toBe(true);
+
+    // Lookbehinds, escaped parentheses and character classes declare nothing.
+    for (const source of ["(?<=x>)a", "(?<!x>)a", "\\(?<x>", "[(?<x>]"]) {
+      expect(() => regex().raw(source).backreference("x")).toThrow(
+        'backreference("x") refers to an unknown named group'
+      );
+    }
   });
 
   it("unicodeProperty() adds \\p{Name}", () => {

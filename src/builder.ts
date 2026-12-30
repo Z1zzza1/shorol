@@ -59,6 +59,14 @@ function needsQuantifierGrouping(token: string): boolean {
   return true;
 }
 
+/** Names of the groups declared in a raw pattern, skipping escapes and character classes. */
+function rawGroupNames(source: string): string[] {
+  const tokens = source.matchAll(
+    /\\.|\[(?:\\.|[^\]\\])*\]|\(\?<(?![=!])([^>]+)>/gs
+  );
+  return [...tokens].flatMap(([, name]) => (name ? [name] : []));
+}
+
 function joinExplanations(parts: string[]): string {
   return parts.join(", then ");
 }
@@ -456,7 +464,9 @@ export class Builder<Groups extends string = never> {
     if (str.length === 0) {
       throw new Error("raw(str) requires a non-empty string");
     }
-    return this.addToken(str, `the raw pattern "${str}"`);
+    this.addToken(str, `the raw pattern "${str}"`);
+    this.registerNamedGroups(rawGroupNames(str));
+    return this;
   }
 
   /** Add a Unicode property escape (`\\p{Name}` or `\\p{Name=Value}`). Requires the `u` flag at runtime. */
@@ -488,15 +498,15 @@ export class Builder<Groups extends string = never> {
   }
 
   /** Add a backreference by group number (`\\n`) or declared group name (`\\k<name>`). */
-  backreference(ref: number | Groups): this {
+  backreference(ref: number | string): this {
     if (typeof ref === "number") {
       if (!Number.isInteger(ref) || ref < 1) {
         throw new Error("backreference(n) requires a positive integer");
       }
       return this.addToken(`\\${ref}`, `a backreference to group ${ref}`);
     }
-    assertValidGroupName(ref);
     if (!this.namedGroups.has(ref)) {
+      assertValidGroupName(ref);
       throw new Error(
         `backreference("${ref}") refers to an unknown named group`
       );

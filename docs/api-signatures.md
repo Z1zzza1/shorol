@@ -14,7 +14,7 @@ This file is used by `doc-sync-check` to detect documentation drift for exported
 `Builder.range(from: string, to: string): this`
 `Builder.raw(str: string): this`
 `Builder.any(): this`
-`Builder.backreference(ref: number | Groups): this`
+`Builder.backreference(ref: number | string): this`
 `Builder.digit(): this`
 `Builder.word(): this`
 `Builder.wordBoundary(): this`

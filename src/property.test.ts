@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { type Builder, regex } from "./index";
+import { regex } from "./index";
 
 type BuilderMethod = (b: ReturnType<typeof regex>) => void;
 
@@ -71,8 +71,7 @@ describe("property: backreference(name) validates syntax and declared groups", (
   it("always rejects undeclared group names and compiles valid declared ones", () => {
     fc.assert(
       fc.property(fc.string(), (candidate) => {
-        const untypedEmpty = regex() as unknown as Builder<string>;
-        expect(() => untypedEmpty.backreference(candidate)).toThrow();
+        expect(() => regex().backreference(candidate)).toThrow();
 
         if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(candidate)) {
           const chain = regex()
@@ -85,9 +84,7 @@ describe("property: backreference(name) validates syntax and declared groups", (
           expect(chain.matches("abc-abc")).toBe(true);
           expect(chain.matches("abc-xyz")).toBe(false);
         } else {
-          const withOther = regex().namedGroup("known", (b) =>
-            b.digit()
-          ) as unknown as Builder<string>;
+          const withOther = regex().namedGroup("known", (b) => b.digit());
           expect(() => withOther.backreference(candidate)).toThrow(
             "Invalid group name"
           );
