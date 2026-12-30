@@ -273,6 +273,7 @@ export class Builder<Groups extends string = never> {
       `a group containing (${joinExplanations(child.descriptions)})`
     );
     this.registerNamedGroups(child.namedGroups);
+    this.mergeFlags(child.storedFlags);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -289,6 +290,7 @@ export class Builder<Groups extends string = never> {
     );
     this.registerNamedGroups(child.namedGroups);
     this.namedGroups.add(name);
+    this.mergeFlags(child.storedFlags);
     return this as unknown as Builder<Groups | Name | G>;
   }
 
@@ -300,6 +302,7 @@ export class Builder<Groups extends string = never> {
       `the sequence (${joinExplanations(child.descriptions)})`
     );
     this.registerNamedGroups(child.namedGroups);
+    this.mergeFlags(child.storedFlags);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -311,6 +314,7 @@ export class Builder<Groups extends string = never> {
       `followed by (${joinExplanations(child.descriptions)})`
     );
     this.registerNamedGroups(child.namedGroups);
+    this.mergeFlags(child.storedFlags);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -322,6 +326,7 @@ export class Builder<Groups extends string = never> {
       `not followed by (${joinExplanations(child.descriptions)})`
     );
     this.registerNamedGroups(child.namedGroups);
+    this.mergeFlags(child.storedFlags);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -333,6 +338,7 @@ export class Builder<Groups extends string = never> {
       `preceded by (${joinExplanations(child.descriptions)})`
     );
     this.registerNamedGroups(child.namedGroups);
+    this.mergeFlags(child.storedFlags);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -344,6 +350,7 @@ export class Builder<Groups extends string = never> {
       `not preceded by (${joinExplanations(child.descriptions)})`
     );
     this.registerNamedGroups(child.namedGroups);
+    this.mergeFlags(child.storedFlags);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -369,6 +376,7 @@ export class Builder<Groups extends string = never> {
       `(${leftDescription} or ${joinExplanations(right.descriptions)})`;
     this.registerNamedGroups(right.namedGroups);
     this.lastTokenQuantified = false;
+    this.mergeFlags(right.storedFlags);
     return this as unknown as Builder<Groups | G>;
   }
 
@@ -431,8 +439,9 @@ export class Builder<Groups extends string = never> {
       .map((b) => joinExplanations(b.descriptions))
       .join(", ");
     this.addToken(`(?:${pattern})`, `one of: ${description}`);
-    for (const b of built) {
-      this.registerNamedGroups(b.namedGroups);
+    for (const child of built) {
+      this.registerNamedGroups(child.namedGroups);
+      this.mergeFlags(child.storedFlags);
     }
     return this as unknown as Builder<Groups | G>;
   }
@@ -548,6 +557,16 @@ export class Builder<Groups extends string = never> {
     }
     if (!this.storedFlags.includes(flag)) {
       this.storedFlags += flag;
+    }
+    return this;
+  }
+
+  private mergeFlags(flags: string | undefined): this {
+    if (!flags) {
+      return this;
+    }
+    for (const flag of flags) {
+      this.appendFlag(flag);
     }
     return this;
   }
